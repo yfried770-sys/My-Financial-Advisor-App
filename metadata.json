@@ -1,0 +1,7 @@
+{
+  "name": "My Investment Analyst",
+  "description": "A sophisticated AI-driven market analysis platform that synthesizes macro and micro economic data using Gemini 3 Pro to predict market trends and recommend high-potential stocks.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
