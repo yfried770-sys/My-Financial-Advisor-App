@@ -1,11 +1,11 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   ResponsiveContainer, 
   AreaChart, 
   Area 
 } from 'recharts';
-import { analyzeMarket, getWeeklyTopPicks } from './services/gemini';
+import { analyzeMarket, getTopPicks } from './services/gemini';
 import { StockPrediction, TopPick } from './types';
 import IndicatorCard from './components/IndicatorCard';
 import PredictionResult from './components/PredictionResult';
@@ -23,57 +23,65 @@ const MOCK_HISTORICAL_DATA = [
 const App: React.FC = () => {
   const [ticker, setTicker] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isPicksLoading, setIsPicksLoading] = useState(false);
   const [prediction, setPrediction] = useState<StockPrediction | null>(null);
   const [topPicks, setTopPicks] = useState<TopPick[]>([]);
+  const [roiTimeframe, setRoiTimeframe] = useState('1 Week');
   const [error, setError] = useState<{message: string, type: 'error' | 'warning' | 'info'} | null>(null);
+  const [showUltraModal, setShowUltraModal] = useState(false);
+  
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchPicks = async (tf: string) => {
+    setIsPicksLoading(true);
+    try {
+      const picks = await getTopPicks(tf);
+      setTopPicks(picks);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsPicksLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchTopPicks = async () => {
-      const picks = await getWeeklyTopPicks();
-      setTopPicks(picks);
-    };
-    fetchTopPicks();
-  }, []);
+    fetchPicks(roiTimeframe);
+  }, [roiTimeframe]);
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ticker) return;
+  const handleSearch = async (targetTicker?: string) => {
+    const searchTicker = targetTicker || ticker;
+    if (!searchTicker) return;
 
     setIsLoading(true);
     setError(null);
     try {
-      const result = await analyzeMarket(ticker);
+      const result = await analyzeMarket(searchTicker);
       setPrediction(result);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
       console.error(err);
       switch(err.message) {
         case 'INVALID_API_KEY':
           setError({ 
-            message: "Authentication failed. Please verify your API Key in the environment settings.", 
+            message: "Authentication failed. Please verify your API Key.", 
             type: 'error' 
           });
           break;
         case 'SAFETY_BLOCK':
           setError({ 
-            message: "This ticker or query was flagged by AI safety filters. Please try another stock.", 
+            message: "Content flagged by AI safety filters.", 
             type: 'warning' 
           });
           break;
         case 'RATE_LIMIT':
           setError({ 
-            message: "Capacity limit reached. The Quant engine is currently overloaded. Please wait a minute.", 
+            message: "Rate limit reached. Please wait a moment.", 
             type: 'warning' 
-          });
-          break;
-        case 'EMPTY_RESPONSE':
-          setError({ 
-            message: "The model returned an empty analysis. This can happen with very obscure or OTC stocks.", 
-            type: 'info' 
           });
           break;
         default:
           setError({ 
-            message: "A network error occurred while reaching the Quant core. Check your internet connection.", 
+            message: "An unexpected error occurred. Please try again.", 
             type: 'error' 
           });
       }
@@ -82,11 +90,77 @@ const App: React.FC = () => {
     }
   };
 
+  const onTickerClick = (t: string) => {
+    setTicker(t);
+    handleSearch(t);
+  };
+
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const handleAlphaPicksClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (prediction) setPrediction(null);
+    setTimeout(() => scrollToSection('alpha-picks'), 100);
+  };
+
+  const handleMarketsClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setPrediction(null);
+    setTimeout(() => scrollToSection('markets-grid'), 100);
+  };
+
   return (
-    <div className="min-h-screen pb-20">
+    <div className="min-h-screen pb-20 relative">
+      {/* Modal for Ultra */}
+      {showUltraModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-md" onClick={() => setShowUltraModal(false)}></div>
+          <div className="relative bg-slate-900 border border-slate-800 p-8 rounded-3xl max-w-md w-full shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center mb-6 shadow-lg shadow-blue-500/40">
+              <i className="fa-solid fa-crown text-3xl text-white"></i>
+            </div>
+            <h2 className="text-2xl font-black mb-2">Upgrade to Ultra</h2>
+            <p className="text-slate-400 mb-6 leading-relaxed">
+              Unlock proprietary institutional signals, real-time dark pool tracking, and direct API access to our prediction engine.
+            </p>
+            <div className="space-y-3 mb-8">
+              <div className="flex items-center gap-3 text-sm font-medium">
+                <i className="fa-solid fa-check text-emerald-500"></i> Unlimited Daily Analyses
+              </div>
+              <div className="flex items-center gap-3 text-sm font-medium">
+                <i className="fa-solid fa-check text-emerald-500"></i> SMS/Email Alpha Alerts
+              </div>
+              <div className="flex items-center gap-3 text-sm font-medium">
+                <i className="fa-solid fa-check text-emerald-500"></i> Priority GPU Processing
+              </div>
+            </div>
+            <button 
+              onClick={() => {
+                alert("This is a demo! In a real app, this would trigger a stripe checkout.");
+                setShowUltraModal(false);
+              }}
+              className="w-full bg-blue-600 hover:bg-blue-500 py-4 rounded-xl font-bold transition-all shadow-lg shadow-blue-500/20 mb-4"
+            >
+              Start 7-Day Free Trial
+            </button>
+            <button 
+              onClick={() => setShowUltraModal(false)}
+              className="w-full bg-transparent hover:bg-slate-800 py-3 rounded-xl font-bold text-slate-500 transition-all"
+            >
+              Maybe Later
+            </button>
+          </div>
+        </div>
+      )}
+
       <nav className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 cursor-pointer" onClick={() => { setPrediction(null); setTicker(''); setError(null); }}>
             <div className="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center">
               <i className="fa-solid fa-chart-line text-white text-sm"></i>
             </div>
@@ -95,12 +169,15 @@ const App: React.FC = () => {
             </span>
           </div>
           <div className="hidden md:flex items-center gap-6">
-            <a href="#" className="text-sm text-slate-400 hover:text-white transition-colors">Markets</a>
-            <a href="#" className="text-sm text-slate-400 hover:text-white transition-colors">Indicators</a>
-            <a href="#" className="text-sm text-slate-400 hover:text-white transition-colors font-bold text-blue-400">Alpha Picks</a>
+            <a href="#" onClick={handleMarketsClick} className="text-sm text-slate-400 hover:text-white transition-colors">Markets</a>
+            <a href="#" onClick={(e) => { e.preventDefault(); scrollToSection('news-dashboard'); }} className="text-sm text-slate-400 hover:text-white transition-colors">Indicators</a>
+            <a href="#" onClick={handleAlphaPicksClick} className="text-sm text-slate-400 hover:text-white transition-colors font-bold text-blue-400">Alpha Picks</a>
           </div>
           <div className="flex items-center gap-4">
-            <button className="text-xs font-bold text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-md hover:border-slate-700 transition-all">
+            <button 
+              onClick={() => setShowUltraModal(true)}
+              className="text-xs font-bold text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-md hover:border-slate-700 transition-all"
+            >
               v1.5.0-ULTRA
             </button>
           </div>
@@ -118,26 +195,27 @@ const App: React.FC = () => {
               Real-time sentiment scanning and macro-micro synthesis. Predicting the future of the market using Gemini 3 Pro.
             </p>
             
-            <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3">
+            <form onSubmit={(e) => { e.preventDefault(); handleSearch(); }} className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-grow">
                 <i className="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"></i>
                 <input 
                   type="text" 
+                  ref={searchInputRef}
                   value={ticker}
                   onChange={(e) => setTicker(e.target.value)}
                   placeholder="Ticker (e.g. NVDA, TSLA, SPY)" 
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl py-4 pl-12 pr-4 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-mono"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl py-4 pl-12 pr-4 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-mono uppercase"
                 />
               </div>
               <button 
                 type="submit"
                 disabled={isLoading}
-                className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-8 py-4 rounded-xl transition-all shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2"
+                className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-8 py-4 rounded-xl transition-all shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2 min-w-[180px]"
               >
                 {isLoading ? (
                   <>
                     <i className="fa-solid fa-circle-notch animate-spin"></i>
-                    Running Models...
+                    Computing...
                   </>
                 ) : (
                   <>
@@ -180,23 +258,36 @@ const App: React.FC = () => {
         </div>
 
         {/* Prediction Display */}
-        {prediction && <PredictionResult data={prediction} />}
+        {prediction && (
+          <div className="relative">
+            <button 
+              onClick={() => setPrediction(null)}
+              className="absolute -top-4 -right-2 md:right-0 bg-slate-800 hover:bg-slate-700 p-2 rounded-full text-slate-400 hover:text-white transition-all z-10 border border-slate-700"
+            >
+              <i className="fa-solid fa-xmark px-1"></i>
+            </button>
+            <PredictionResult data={prediction} />
+          </div>
+        )}
 
-        {/* Main Dashboard - Only visible when not viewing a prediction */}
+        {/* Main Dashboard - Contextual visibility */}
         {!prediction && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-8 space-y-8">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" id="markets-grid">
                 <IndicatorCard label="S&P 500 Index" value="5,986.31" change="1.24%" isPositive={true} />
                 <IndicatorCard label="Consumer Price Index" value="3.1%" change="0.2%" isPositive={false} />
                 <IndicatorCard label="10-Year Treasury" value="4.25%" change="0.05%" isPositive={true} />
                 <IndicatorCard label="Crude Oil (WTI)" value="$78.42" change="2.11%" isPositive={false} />
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-                <h3 className="text-lg font-bold mb-6 flex items-center gap-2">
-                  <i className="fa-solid fa-newspaper text-slate-500"></i>
-                  Global Macro Dashboard
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6" id="news-dashboard">
+                <h3 className="text-lg font-bold mb-6 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <i className="fa-solid fa-newspaper text-slate-500"></i>
+                    Global Macro Dashboard
+                  </div>
+                  <button className="text-[10px] font-bold text-blue-400 uppercase tracking-widest hover:underline">View All</button>
                 </h3>
                 <div className="space-y-4">
                   {[
@@ -219,21 +310,33 @@ const App: React.FC = () => {
             </div>
 
             <div className="lg:col-span-4 space-y-8">
-              <TopPicks picks={topPicks} />
+              <TopPicks 
+                picks={topPicks} 
+                currentTimeframe={roiTimeframe}
+                onTimeframeChange={setRoiTimeframe}
+                onTickerClick={onTickerClick}
+                isLoading={isPicksLoading}
+              />
               
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
                 <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-6">Engine Diagnostics</h3>
                 <div className="space-y-6">
                   <div>
-                    <div className="flex justify-between text-xs mb-2 font-bold uppercase tracking-widest text-slate-500">Sentiment Engine</div>
+                    <div className="flex justify-between text-[10px] mb-2 font-bold uppercase tracking-widest text-slate-500">
+                      <span>Sentiment Engine</span>
+                      <span className="text-blue-400">94.2%</span>
+                    </div>
                     <div className="w-full h-1 bg-slate-950 rounded-full overflow-hidden">
-                      <div className="h-full bg-blue-500 w-[94%]"></div>
+                      <div className="h-full bg-blue-500 w-[94%] shadow-[0_0_8px_rgba(59,130,246,0.5)]"></div>
                     </div>
                   </div>
                   <div>
-                    <div className="flex justify-between text-xs mb-2 font-bold uppercase tracking-widest text-slate-500">Backtesting Accuracy</div>
+                    <div className="flex justify-between text-[10px] mb-2 font-bold uppercase tracking-widest text-slate-500">
+                      <span>Backtesting Accuracy</span>
+                      <span className="text-purple-400">89.1%</span>
+                    </div>
                     <div className="w-full h-1 bg-slate-950 rounded-full overflow-hidden">
-                      <div className="h-full bg-purple-500 w-[89%]"></div>
+                      <div className="h-full bg-purple-500 w-[89%] shadow-[0_0_8px_rgba(168,85,247,0.5)]"></div>
                     </div>
                   </div>
                 </div>
@@ -246,22 +349,31 @@ const App: React.FC = () => {
       {/* Floating Action Bar */}
       <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900/90 backdrop-blur-xl border border-white/10 px-6 py-4 rounded-full shadow-2xl flex items-center gap-8 z-50">
         <button 
-          onClick={() => { setPrediction(null); setTicker(''); setError(null); }}
+          onClick={() => { setPrediction(null); setTicker(''); setError(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
           className="flex flex-col items-center gap-1 group"
         >
           <i className={`fa-solid fa-house text-lg group-hover:-translate-y-0.5 transition-transform ${!prediction ? 'text-blue-500' : 'text-slate-400'}`}></i>
           <span className="text-[10px] font-bold uppercase tracking-widest">Home</span>
         </button>
-        <button className="flex flex-col items-center gap-1 group opacity-40">
+        <button 
+          onClick={() => alert("Vault access requires QuantAI Institutional credentials.")}
+          className="flex flex-col items-center gap-1 group"
+        >
           <i className="fa-solid fa-briefcase text-slate-400 text-lg group-hover:-translate-y-0.5 transition-transform"></i>
           <span className="text-[10px] font-bold uppercase tracking-widest">Vault</span>
         </button>
-        <button className="flex flex-col items-center gap-1 group opacity-40">
+        <button 
+          onClick={() => alert("Signal stream is live. Notifications sent via Telegram & Email.")}
+          className="flex flex-col items-center gap-1 group"
+        >
           <i className="fa-solid fa-bell text-slate-400 text-lg group-hover:-translate-y-0.5 transition-transform"></i>
           <span className="text-[10px] font-bold uppercase tracking-widest">Signals</span>
         </button>
         <div className="w-px h-6 bg-slate-700 mx-2"></div>
-        <button className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-purple-600 px-4 py-2 rounded-full text-xs font-bold shadow-lg shadow-blue-500/20">
+        <button 
+          onClick={() => setShowUltraModal(true)}
+          className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-purple-600 px-4 py-2 rounded-full text-xs font-bold shadow-lg shadow-blue-500/20 active:scale-95 transition-transform"
+        >
           <i className="fa-solid fa-bolt text-amber-400"></i>
           Upgrade to Ultra
         </button>

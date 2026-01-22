@@ -40,6 +40,7 @@ export interface TopPick {
   catalyst: string;
   sentiment: 'Bullish' | 'Extreme Bullish';
   rating: 'Strong Buy' | 'Buy' | 'Speculative Buy';
+  timeframe: string;
 }
 
 export interface MarketIndicator {
